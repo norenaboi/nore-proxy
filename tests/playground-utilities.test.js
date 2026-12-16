@@ -4,6 +4,7 @@ import test from "node:test";
 import { createMessageId } from "../frontend/src/lib/playground/ids.js";
 import { buildChatRequest, extractApiErrorMessage, parseNumericSetting } from "../frontend/src/lib/playground/request.js";
 import {
+  playgroundStorage,
   clearApiKey,
   clearWorkspace,
   conversationTitle,
@@ -17,6 +18,7 @@ import {
   writeWorkspace,
 } from "../frontend/src/lib/playground/storage.js";
 import { ChatStreamError, streamChatCompletion } from "../frontend/src/lib/playground/stream.js";
+import { attachmentDatabaseName } from "../frontend/src/lib/playground/attachmentStore.js";
 import { extractThinkTags } from "../frontend/src/lib/playground/thinkTags.js";
 
 class MemoryStorage {
@@ -663,4 +665,26 @@ test("a non-streaming error body is surfaced rather than parsed as content", asy
   } finally {
     restore();
   }
+});
+
+
+test("admin workspace, key, and attachment database stay separate from the public playground", () => {
+  const raw = new MemoryStorage();
+  const publicStore = playgroundStorage(raw, false);
+  const adminStore = playgroundStorage(raw, true);
+  const workspace = createWorkspace();
+  writeWorkspace(publicStore, workspace);
+  writeApiKey(publicStore, "public-fixture");
+  assert.equal(readWorkspace(adminStore), null);
+  assert.equal(readApiKey(adminStore), "");
+  writeApiKey(adminStore, "admin-fixture");
+  const other = createWorkspace();
+  writeWorkspace(adminStore, other);
+  assert.equal(readWorkspace(publicStore).activeId, workspace.activeId);
+  assert.equal(readWorkspace(adminStore).activeId, other.activeId);
+  clearWorkspace(adminStore);
+  clearApiKey(adminStore);
+  assert.ok(readWorkspace(publicStore));
+  assert.equal(readApiKey(raw), "public-fixture");
+  assert.notEqual(attachmentDatabaseName(false), attachmentDatabaseName(true));
 });

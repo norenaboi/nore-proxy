@@ -55,6 +55,18 @@ export async function verifyApiKey(
   }
 }
 
+// Fetch Metadata compares the browser-visible scheme, host and port, including
+// behind TLS termination. Never infer the public origin from forwarded headers.
+export function verifyPlaygroundSession(req: Request, res: Response, next: NextFunction) {
+  const origin = req.get("Origin");
+  const host = req.get("Host");
+  if (req.get("Sec-Fetch-Site") !== "same-origin" || !host ||
+      (origin !== undefined && origin !== `https://${host}` && origin !== `http://${host}`)) {
+    return res.status(403).json({ error: "Same-origin browser request required." });
+  }
+  return verifySession(req, res, next);
+}
+
 export async function verifySession(
   req: Request,
   res: Response,
@@ -63,7 +75,7 @@ export async function verifySession(
   const sessionId = req.cookies?.adminSession;
   try {
     if (!(await validateSession(sessionId))) {
-      return res.status(401).json({ error: "Unauthorized. Please log in." });
+      return res.set("X-Admin-Session-Expired", "1").status(401).json({ error: "Unauthorized. Please log in." });
     }
     next();
   } catch (error) {

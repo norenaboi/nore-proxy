@@ -18,16 +18,21 @@ interface PayloadRecord {
   createdAt: number;
 }
 
-let connection: Promise<IDBDatabase> | null = null;
+const connections = new Map<boolean, Promise<IDBDatabase>>();
 
-function open(): Promise<IDBDatabase> {
-  if (connection) return connection;
-  connection = new Promise<IDBDatabase>((resolve, reject) => {
+export function attachmentDatabaseName(admin: boolean): string {
+  return admin ? `${DB_NAME}-admin` : DB_NAME;
+}
+
+function open(admin: boolean): Promise<IDBDatabase> {
+  const existing = connections.get(admin);
+  if (existing) return existing;
+  const connection = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
       reject(new Error("IndexedDB is unavailable"));
       return;
     }
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const request = indexedDB.open(attachmentDatabaseName(admin), DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -40,8 +45,9 @@ function open(): Promise<IDBDatabase> {
   });
   // A failed connection must not be cached, or one transient error would
   // disable storage for the rest of the session.
+  connections.set(admin, connection);
   connection.catch(() => {
-    connection = null;
+    connections.delete(admin);
   });
   return connection;
 }
@@ -53,16 +59,16 @@ function settle<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-async function transaction(mode: IDBTransactionMode): Promise<IDBObjectStore> {
-  const db = await open();
+async function transaction(mode: IDBTransactionMode, admin: boolean): Promise<IDBObjectStore> {
+  const db = await open(admin);
   return db.transaction(STORE_NAME, mode).objectStore(STORE_NAME);
 }
 
 /** Returns false when the payload could not be stored, so callers can warn. */
-export async function writePayload(id: string, dataUrl: string): Promise<boolean> {
+export async function writePayload(id: string, dataUrl: string, admin = false): Promise<boolean> {
   if (!id || !dataUrl) return false;
   try {
-    const store = await transaction("readwrite");
+    const store = await transaction("readwrite", admin);
     const record: PayloadRecord = { id, dataUrl, createdAt: Date.now() };
     await settle(store.put(record));
     return true;
@@ -72,13 +78,13 @@ export async function writePayload(id: string, dataUrl: string): Promise<boolean
 }
 
 /** Missing ids are simply absent from the result rather than being an error. */
-export async function readPayloads(ids: string[]): Promise<Map<string, string>> {
+export async function readPayloads(ids: string[], admin = false): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   const wanted = [...new Set(ids.filter(Boolean))];
   if (wanted.length === 0) return found;
 
   try {
-    const store = await transaction("readonly");
+    const store = await transaction("readonly", admin);
     const records = await Promise.all(
       wanted.map((id) => settle<PayloadRecord | undefined>(store.get(id)).catch(() => undefined)),
     );
@@ -92,10 +98,10 @@ export async function readPayloads(ids: string[]): Promise<Map<string, string>> 
 }
 
 /** Drops every stored payload the workspace no longer references. */
-export async function collectGarbage(referencedIds: string[]): Promise<void> {
+export async function collectGarbage(referencedIds: string[], admin = false): Promise<void> {
   const referenced = new Set(referencedIds.filter(Boolean));
   try {
-    const store = await transaction("readwrite");
+    const store = await transaction("readwrite", admin);
     const keys = await settle<IDBValidKey[]>(store.getAllKeys());
     await Promise.all(
       keys

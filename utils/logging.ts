@@ -31,6 +31,9 @@ export function calculateCost(model: any, inputTokens: any, outputTokens: any, c
   );
 }
 
+// This analytics-only ID cannot collide with a base64url client-key HMAC.
+const ADMIN_PLAYGROUND_METADATA = { api_key_id: "admin:playground", key_name: "Admin Playground" };
+
 export async function logRequestStart(requestId: any, model: any, params: any, messages: any[] = [], apiKey: string | null = null, requestContext: Record<string, unknown> | null = null) {
   const requestInfo = {
     id: requestId,
@@ -53,7 +56,7 @@ export async function logRequestStart(requestId: any, model: any, params: any, m
     timestamp: Date.now() / 1000,
     request_id: requestId,
     model,
-    ...getSafeKeyMetadata(apiKey),
+    ...(requestContext?.source === "admin-playground" ? ADMIN_PLAYGROUND_METADATA : getSafeKeyMetadata(apiKey)),
   };
 
   await logManager.writeRequestLog(logEntry);
@@ -196,8 +199,10 @@ export async function logRequestEnd(
     billing,
     ...allowedRoutingMetadata,
     error,
-    key_name: await apiKeyManager.getKeyName(typeof resolvedKey === "string" ? resolvedKey : ""),
-    ...getSafeKeyMetadata(typeof resolvedKey === "string" ? resolvedKey : null),
+    ...(req.request_context?.source === "admin-playground" ? ADMIN_PLAYGROUND_METADATA : {
+      key_name: await apiKeyManager.getKeyName(typeof resolvedKey === "string" ? resolvedKey : ""),
+      ...getSafeKeyMetadata(typeof resolvedKey === "string" ? resolvedKey : null),
+    }),
   };
   await logManager.writeRequestLog(logEntry);
 

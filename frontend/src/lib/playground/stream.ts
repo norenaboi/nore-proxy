@@ -1,3 +1,4 @@
+import { postPlayground, type PlaygroundAuth } from "./transport.js";
 import { extractApiErrorMessage } from "./request.js";
 import { extractThinkTags } from "./thinkTags.js";
 import type { ChatRequestBody } from "./types.js";
@@ -215,24 +216,14 @@ async function readCompletion(response: Response, handlers: ChatStreamHandlers):
 }
 
 export async function streamChatCompletion(
-  apiKey: string,
+  apiKey: PlaygroundAuth,
   body: ChatRequestBody,
   signal: AbortSignal,
   handlers: ChatStreamHandlers,
 ): Promise<ChatStreamResult> {
   let response: Response;
   try {
-    response = await fetch("/v1/chat/completions", {
-      method: "POST",
-      credentials: "same-origin",
-      signal,
-      headers: {
-        "Content-Type": "application/json",
-        Accept: body.stream ? "text/event-stream" : "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(body),
-    });
+    response = await postPlayground(apiKey, "chat/completions", body, signal, body.stream ? "text/event-stream" : "application/json");
   } catch (error) {
     // An abort must stay an abort so the caller can tell it from a failure.
     if (signal.aborted) throw error;

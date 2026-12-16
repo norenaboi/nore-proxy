@@ -14,7 +14,7 @@
   }: {
     open: boolean;
     settings: PlaygroundSettings;
-    storedKey: string;
+    storedKey: string | null;
     disabled: boolean;
     onSubmitKey: (key: string) => void;
     onForgetKey: () => void;
@@ -76,7 +76,7 @@
   $effect(() => {
     if (!open) return;
     void tick().then(() => {
-      if (storedKey) dialog?.querySelector<HTMLElement>("textarea, button")?.focus();
+      if (storedKey !== "") dialog?.querySelector<HTMLElement>("textarea, button")?.focus();
       else keyInput?.focus();
     });
   });
@@ -101,6 +101,7 @@
     </header>
 
     <div class="dialog-body">
+      {#if storedKey !== null}
       <section class="group">
         <p class="eyebrow">API key</p>
         {#if storedKey}
@@ -123,6 +124,7 @@
           </form>
         {/if}
       </section>
+      {/if}
 
       <section class="group">
         <p class="eyebrow">Generation</p>

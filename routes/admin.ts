@@ -8,7 +8,8 @@ import apiKeyManager from "../services/apiKeyManager.js";
 import logManager from "../services/logManager.js";
 import keyStateManager from "../services/keyStateManager.js";
 import Config from "../config/index.js";
-import { loadModelsFromFile, normalizeEndpointUrl, getModelsUrl, getEndpointForModel } from "../utils/helpers.js";
+import { imageModelFormat } from "../utils/imageModelFormat.js";
+import { MODEL_REGISTRY, loadModelsFromFile, normalizeEndpointUrl, getModelsUrl, getEndpointForModel } from "../utils/helpers.js";
 import { applyQueryKeyAuth, upstreamAuthHeaders } from "../utils/endpointPolicies.js";
 import axios from "axios";
 import { testUpstreamModel } from "../utils/modelTest.js";
@@ -571,11 +572,14 @@ function validateAdminModel(
 }
 
 function normalizedModelRecord(name: any, config: any, modality: ModelModality) {
+  const registered = Object.hasOwn(MODEL_REGISTRY, name) ? MODEL_REGISTRY[name] : undefined;
   const common = {
     name,
+    registered: Boolean(registered),
     modelType: modelType(config),
     // Derived from the serving endpoint's API-format category; read-only.
     modality,
+    image_api_format: registered && imageModelFormat(registered, MODEL_REGISTRY, Config.ENDPOINTS),
     disabled: config.disabled === true,
     hidden: config.hidden === true,
     pricing: config.pricing || { ...DEFAULT_MODEL_PRICING },

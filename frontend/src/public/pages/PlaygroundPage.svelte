@@ -1,16 +1,20 @@
 <script lang="ts">
+  import { adminSession, type PlaygroundAuth } from "$frontend/lib/playground/transport";
   import { onMount, tick } from "svelte";
   import type { ImageApiFormat } from "$contracts/apiFormats";
   import type { PublicModelsResponse } from "$contracts/models";
   import Composer from "$frontend/components/playground/Composer.svelte";
   import ConversationSidebar from "$frontend/components/playground/ConversationSidebar.svelte";
+  import EmbeddingPanel from "$frontend/components/playground/EmbeddingPanel.svelte";
   import ErrorToast from "$frontend/components/playground/ErrorToast.svelte";
   import ImageStage from "$frontend/components/playground/ImageStage.svelte";
   import ModelDropdown from "$frontend/components/playground/ModelDropdown.svelte";
   import SettingsModal from "$frontend/components/playground/SettingsModal.svelte";
   import Transcript from "$frontend/components/playground/Transcript.svelte";
+  import { requestAdminJson } from "$frontend/lib/api/admin";
+  import { playgroundStorage } from "$frontend/lib/playground/storage";
   import { requestPublicJson } from "$frontend/lib/api/public";
-  import { normalizeModels, readModelCache, writeModelCache, type CatalogModel } from "$frontend/lib/models/catalog";
+  import { normalizeAdminModels, type AdminCatalogResponse, normalizeModels, readModelCache, writeModelCache, type CatalogModel } from "$frontend/lib/models/catalog";
   import { collectGarbage, readPayloads, writePayload } from "$frontend/lib/playground/attachmentStore";
   import { AttachmentError, readAttachment } from "$frontend/lib/playground/attachments";
   import { createMessageId } from "$frontend/lib/playground/ids";
@@ -40,7 +44,11 @@
     PlaygroundWorkspace,
   } from "$frontend/lib/playground/types";
 
+  let { admin = false }: { admin?: boolean } = $props();
+  const storage = () => playgroundStorage(window.localStorage, admin);
+
   let apiKey = $state("");
+  const auth: PlaygroundAuth = $derived(admin ? adminSession : apiKey);
   let workspace = $state<PlaygroundWorkspace>(createWorkspace());
   let draft = $state("");
   let pendingAttachments = $state<PlaygroundAttachment[]>([]);
@@ -84,10 +92,10 @@
   // remote image reference is persisted inline, so it needs no payload row.
   function persistPayloads(message: PlaygroundMessage): void {
     for (const attachment of message.attachments ?? []) {
-      if (attachment.type === "image" && attachment.value) void writePayload(attachment.id, attachment.value);
+      if (attachment.type === "image" && attachment.value) void writePayload(attachment.id, attachment.value, admin);
     }
     for (const image of message.images ?? []) {
-      if (image.dataUrl.startsWith("data:")) void writePayload(image.id, image.dataUrl);
+      if (image.dataUrl.startsWith("data:")) void writePayload(image.id, image.dataUrl, admin);
     }
   }
 
@@ -106,7 +114,7 @@
     }
     if (wanted.length === 0) return;
 
-    const payloads = await readPayloads(wanted);
+    const payloads = await readPayloads(wanted, admin);
     if (payloads.size === 0) return;
     for (const conversation of target.conversations) {
       for (const message of conversation.messages) {
@@ -124,18 +132,17 @@
 
   /** Removes stored payloads no message references any more. */
   function reconcilePayloads(): void {
-    void collectGarbage(referencedPayloadIds(workspace));
+    void collectGarbage(referencedPayloadIds(workspace), admin);
   }
 
-  // Embedding models answer no playground request. Text and image models are
-  // both selectable; picking an image model switches the page into image mode.
-  const selectableModels = $derived(models.filter((model) => model.modality !== "embedding"));
+  const selectableModels = $derived(admin ? models : models.filter((model) => model.modality !== "embedding"));
   const active = $derived(
     workspace.conversations.find((conversation) => conversation.id === workspace.activeId) ??
       workspace.conversations[0],
   );
   const messages = $derived(active?.messages ?? []);
   const activeModelId = $derived(active?.modelId || workspace.settings.modelId);
+  const isEmbeddingModel = $derived(admin && models.find((model) => model.id === activeModelId)?.modality === "embedding");
   const imageFormat = $derived(models.find((model) => model.id === activeModelId)?.image_api_format);
   const isImageModel = $derived(
     models.find((model) => model.id === activeModelId)?.modality === "image",
@@ -143,7 +150,7 @@
 
   function persist(): void {
     if (persistenceFailed || !hydrated) return;
-    const result = writeWorkspace(localStorage, workspace);
+    const result = writeWorkspace(storage(), workspace);
     if (result === "trimmed") storageTrimmed = true;
     if (result === "failed") persistenceFailed = true;
   }
@@ -167,15 +174,17 @@
   }
 
   function submitKey(key: string): void {
+    if (admin) return;
     apiKey = key;
-    writeApiKey(localStorage, key);
+    writeApiKey(storage(), key);
     errorMessage = "";
     statusMessage = "API key saved.";
   }
 
   function forgetKey(): void {
+    if (admin) return;
     apiKey = "";
-    clearApiKey(localStorage);
+    clearApiKey(storage());
     statusMessage = "API key removed from this browser.";
   }
 
@@ -264,7 +273,7 @@
     });
 
     try {
-      await streamChatCompletion(apiKey, request, controller.signal, {
+      await streamChatCompletion(auth, request, controller.signal, {
         onContentDelta: (delta) => {
           conversation.messages[index].content += delta;
         },
@@ -305,7 +314,7 @@
         }
 
         if (error instanceof ChatStreamError) {
-          if (error.status === 401) {
+          if (!admin && error.status === 401) {
             errorMessage = `${message} Check the key and try again.`;
             forgetKey();
             openSettings();
@@ -395,7 +404,7 @@
 
     try {
       const { images, failed } = await generateImageBatch(
-        apiKey,
+        auth,
         snapshot.modelId,
         snapshot.prompt,
         imageController.signal,
@@ -450,7 +459,7 @@
         reportError(message);
 
         if (operation === latestImageOperation && error instanceof ImageGenerationError) {
-          if (error.status === 401) {
+          if (!admin && error.status === 401) {
             reportError(`${message} Check the key and try again.`);
             forgetKey();
             openSettings();
@@ -511,7 +520,7 @@
 
   /** Returns false and explains what is missing instead of silently refusing. */
   function readyToSend(): boolean {
-    if (!apiKey) {
+    if (!admin && !apiKey) {
       errorMessage = "Add a client API key in Settings before sending a message.";
       statusMessage = "An API key is required.";
       openSettings();
@@ -667,8 +676,8 @@
   }
 
   onMount(() => {
-    apiKey = readApiKey(localStorage);
-    const stored = readWorkspace(localStorage);
+    if (!admin) apiKey = readApiKey(storage());
+    const stored = readWorkspace(storage());
     if (stored) workspace = stored;
     // Persisting before this point would overwrite stored chats with the empty
     // defaults the effects see on first run.
@@ -680,18 +689,18 @@
     void hydratePayloads(workspace).then(() => {
       if (!controller.signal.aborted) reconcilePayloads();
     });
-    const cached = readModelCache(localStorage);
+    const cached = admin ? null : readModelCache(localStorage);
     if (cached) {
       models = cached;
       modelsLoading = false;
     }
 
-    void requestPublicJson<PublicModelsResponse>("/v1/models", {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then((response) => {
-        const fresh = normalizeModels(response);
+    const options: RequestInit = { cache: "no-store", signal: controller.signal };
+    const catalog = admin
+      ? requestAdminJson<AdminCatalogResponse>("/api/models", options).then(normalizeAdminModels)
+      : requestPublicJson<PublicModelsResponse>("/v1/models", options).then(normalizeModels);
+    void catalog
+      .then((fresh) => {
         if (fresh.length === 0) {
           models = [];
           modelsError = "No models are currently available.";
@@ -700,7 +709,7 @@
         models = fresh;
         modelsError = "";
         try {
-          writeModelCache(localStorage, fresh);
+          if (!admin) writeModelCache(localStorage, fresh);
         } catch {
           // The catalog stays usable in memory when storage is unavailable.
         }
@@ -737,7 +746,7 @@
   });
 </script>
 
-<div class:image-mode={isImageModel} class="playground">
+<div class:embedding-mode={isEmbeddingModel} class:image-mode={isImageModel} class="playground">
   {#if isImageModel}
     <aside class="image-input" aria-label="Image generation controls">
       <Composer
@@ -810,13 +819,13 @@
         {/snippet}
       </Composer>
     </aside>
-  {:else}
+  {:else if !isEmbeddingModel}
     <div class:open={sidebarOpen} class="side">
       <ConversationSidebar
         conversations={workspace.conversations}
         activeId={workspace.activeId}
         disabled={streaming}
-        keyMissing={!apiKey}
+        keyMissing={!admin && !apiKey}
         onSelect={selectConversation}
         onCreate={newConversation}
         onRename={renameConversation}
@@ -828,7 +837,7 @@
 
   <section class="chat">
     <header class="bar">
-      {#if !isImageModel}
+      {#if !isImageModel && !isEmbeddingModel}
         <button
           class="drawer-toggle"
           type="button"
@@ -846,7 +855,7 @@
         onSelect={selectModel}
       />
       <h1 class="chat-title">
-        {isImageModel ? "Image generation" : active ? conversationTitle(active) : "New chat"}
+        {isEmbeddingModel ? "Embeddings" : isImageModel ? "Image generation" : active ? conversationTitle(active) : "New chat"}
       </h1>
     </header>
 
@@ -863,6 +872,10 @@
         {statusMessage}
         onRetry={retryImageSlot}
       />
+    {:else if isEmbeddingModel}
+      {#key activeModelId}
+        <EmbeddingPanel model={activeModelId} {readyToSend} {openSettings} />
+      {/key}
     {:else}
       <Transcript
         {messages}
@@ -874,7 +887,7 @@
       />
     {/if}
 
-    {#if !isImageModel}
+    {#if !isImageModel && !isEmbeddingModel}
     <Composer
       bind:this={composer}
       bind:value={draft}
@@ -893,7 +906,7 @@
   bind:this={settingsModal}
   bind:settings={workspace.settings}
   open={settingsOpen}
-  storedKey={apiKey}
+  storedKey={admin ? null : apiKey}
   disabled={streaming}
   onSubmitKey={submitKey}
   onForgetKey={forgetKey}
@@ -914,6 +927,7 @@
     overflow: hidden;
   }
 
+  .playground.embedding-mode { grid-template-columns: minmax(0, 1fr); }
   .image-input { display: flex; min-width: 0; min-height: 0; }
   .image-settings { display: grid; gap: 8px; margin: 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); min-width: 0; }
   .image-settings legend { padding: 0 6px 0 0; color: var(--muted); font-size: 12px; }

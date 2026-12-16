@@ -1,7 +1,7 @@
 import express, { type Request, type Response } from "express";
 import axios from "axios";
 import { randomUUID } from "node:crypto";
-import { verifyApiKey } from "../middleware/auth.js";
+import { verifyApiKey, verifyPlaygroundSession } from "../middleware/auth.js";
 import { validateToolCatalog } from "../middleware/toolValidation.js";
 import apiKeyManager from "../services/apiKeyManager.js";
 import rateLimiter from "../middleware/rateLimiter.js";
@@ -105,10 +105,10 @@ function inBandStreamError(raw: any) {
   return error;
 }
 
-router.post("/v1/chat/completions", verifyApiKey, validateToolCatalog("openai"), async (req: any, res: any) => {
-  const apiKey = req.apiKey;
+const handleInference = (adminPlayground: boolean) => async (req: any, res: any) => {
+  const apiKey = adminPlayground ? null : req.apiKey;
   const baseRequest = clone(req.body);
-  try { await apiKeyManager.checkForGeneration(apiKey, rateLimiter, estimateTokens(baseRequest.messages || [])); }
+  try { if (!adminPlayground) await apiKeyManager.checkForGeneration(apiKey, rateLimiter, estimateTokens(baseRequest.messages || [])); }
   catch (error: any) {
     applyRetryAfter(res, error);
     return res.status(error.statusCode || 500).json({ error: { message: error.message } });
@@ -137,6 +137,7 @@ router.post("/v1/chat/completions", verifyApiKey, validateToolCatalog("openai"),
     baseRequest.messages || [],
     apiKey,
     {
+      ...(adminPlayground ? { source: "admin-playground" } : {}),
       client_ip: getClientIp(req),
       protocol: "openai-chat-completions",
       method: req.method,
@@ -178,9 +179,12 @@ router.post("/v1/chat/completions", verifyApiKey, validateToolCatalog("openai"),
     else if (!res.headersSent) { applyRetryAfter(res, error); res.status(statusOf(error) || 500).json({ error: { message: error.message || String(error), ...(error.code ? { code: error.code } : {}) } }); }
     else if (!res.writableEnded) res.end();
   }
-});
+};
 
-async function streamFromBackend(req: Request, res: Response, requestId: string, baseRequest: DynamicRecord, modelName: string, apiKey: string): Promise<any> {
+router.post("/v1/chat/completions", verifyApiKey, validateToolCatalog("openai"), handleInference(false));
+router.post("/api/admin/playground/chat/completions", verifyPlaygroundSession, validateToolCatalog("openai"), handleInference(true));
+
+async function streamFromBackend(req: Request, res: Response, requestId: string, baseRequest: DynamicRecord, modelName: string, apiKey: string | null): Promise<any> {
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
@@ -327,7 +331,7 @@ async function logStreamSuccess(requestId: any, result: any, request: any, endpo
   );
 }
 
-async function makeBackendRequest(requestId: string, baseRequest: DynamicRecord, modelName: string, apiKey: string): Promise<any> {
+async function makeBackendRequest(requestId: string, baseRequest: DynamicRecord, modelName: string, apiKey: string | null): Promise<any> {
   const result = await executeRouting(requestId, modelName, async (_state: any, endpoint: any) => {
     const prepared = prepareAttempt(baseRequest, endpoint, requestId, false);
     const proxy = proxyAgentsFor(endpoint.proxyId);

@@ -25,6 +25,7 @@ export type Provider =
   | "Others";
 
 export interface CatalogModel {
+  hidden?: boolean;
   image_api_format?: ImageApiFormat;
   id: string;
   provider: Provider;
@@ -172,7 +173,9 @@ function normalizePricing(pricing: PublicModelPricing | null | undefined): Requi
   };
 }
 
-function normalizeModel(model: PublicModelDto | string): CatalogModel | null {
+type ModelFields = Pick<PublicModelDto, "id" | "image_api_format" | "modality"> & { pricing?: PublicModelPricing | null };
+
+function normalizeModel(model: ModelFields | string): CatalogModel | null {
   const id = typeof model === "string" ? model : model?.id;
   if (typeof id !== "string" || id.length === 0) return null;
   const format = apiFormatSpec(typeof model === "string" ? null : model.image_api_format);
@@ -192,6 +195,18 @@ export function normalizeModels(input: PublicModelsResponse | PublicModelDto[] |
     .map((model) => normalizeModel(model))
     .filter((model): model is CatalogModel => model !== null)
     .sort((left, right) => left.id.localeCompare(right.id));
+}
+
+export interface AdminCatalogResponse {
+  models: Array<Omit<ModelFields, "id"> & { name: string; registered?: boolean; disabled?: boolean; hidden?: boolean }>;
+}
+
+export function normalizeAdminModels(response: AdminCatalogResponse): CatalogModel[] {
+  return response.models.flatMap(({ name, registered, disabled, hidden, ...fields }) => {
+    if (disabled || registered === false) return [];
+    const model = normalizeModel({ ...fields, id: name });
+    return model ? [{ ...model, hidden: hidden === true }] : [];
+  }).sort((left, right) => left.id.localeCompare(right.id));
 }
 
 export function readModelCache(storage: Storage): CatalogModel[] | null {

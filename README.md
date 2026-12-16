@@ -54,7 +54,8 @@ Once the server is running, open:
 - Account: `http://localhost:8741/account`
 - Models: `http://localhost:8741/models`
 - Status: `http://localhost:8741/status`
-- Playground: `http://localhost:8741/playground`
+- Public playground (client API key): `http://localhost:8741/playground`
+- Admin playground (admin sign-in, no client API key): `http://localhost:8741/admin/playground`. Includes hidden models.
 
 For development, use `npm run dev` for automatic restarts and `npm run typecheck` to run the TypeScript compiler without emitting files.
 

@@ -22,6 +22,7 @@ import {
   getProvider,
   modelRates,
   normalizeModels,
+  normalizeAdminModels,
   readModelCache,
   writeModelCache,
 } from "../frontend/src/lib/models/catalog.js";
@@ -431,4 +432,19 @@ test("auto model target merging appends new names in order without duplicates", 
   const existing = ["a"];
   assert.deepEqual(mergeTargets(existing, []), ["a"]);
   assert.deepEqual(existing, ["a"]);
+});
+
+
+test("admin model catalog includes hidden enabled models and preserves image controls", () => {
+  const models = normalizeAdminModels({ models: [
+    { name: "hidden-image", hidden: true, modality: "image", image_api_format: "gemini-interactions", pricing: { output: 4 } },
+    { name: "disabled", disabled: true },
+    { name: "invalid", registered: false },
+    { name: "embedding", modality: "embedding" },
+  ] });
+  assert.deepEqual(models.map(({ id, modality, hidden }) => [id, modality, hidden]), [
+    ["embedding", "embedding", false], ["hidden-image", "image", true],
+  ]);
+  assert.equal(models[1].image_api_format, "gemini-interactions");
+  assert.equal(models[1].pricing.output, 4);
 });

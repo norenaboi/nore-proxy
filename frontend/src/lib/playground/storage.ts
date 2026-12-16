@@ -8,6 +8,18 @@ import type {
   PlaygroundWorkspace,
 } from "./types.js";
 
+type PlaygroundStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+export function playgroundStorage(storage: PlaygroundStorage, admin: boolean): PlaygroundStorage {
+  if (!admin) return storage;
+  const scoped = (key: string) => `admin:${key}`;
+  return {
+    getItem: (key) => storage.getItem(scoped(key)),
+    setItem: (key, value) => storage.setItem(scoped(key), value),
+    removeItem: (key) => storage.removeItem(scoped(key)),
+  };
+}
+
 export const PLAYGROUND_KEY_STORAGE_KEY = "nore-proxy:playground:key:v1";
 export const PLAYGROUND_WORKSPACE_KEY = "nore-proxy:playground:workspace:v1";
 /** Written by an earlier single-conversation build; read once, then replaced. */
@@ -54,7 +66,7 @@ export function conversationTitle(conversation: PlaygroundConversation): string 
   return firstLine.length > TITLE_LENGTH ? `${firstLine.slice(0, TITLE_LENGTH).trimEnd()}…` : firstLine;
 }
 
-export function readApiKey(storage: Storage): string {
+export function readApiKey(storage: PlaygroundStorage): string {
   try {
     return storage.getItem(PLAYGROUND_KEY_STORAGE_KEY) ?? "";
   } catch {
@@ -62,7 +74,7 @@ export function readApiKey(storage: Storage): string {
   }
 }
 
-export function writeApiKey(storage: Storage, key: string): void {
+export function writeApiKey(storage: PlaygroundStorage, key: string): void {
   try {
     storage.setItem(PLAYGROUND_KEY_STORAGE_KEY, key);
   } catch {
@@ -70,7 +82,7 @@ export function writeApiKey(storage: Storage, key: string): void {
   }
 }
 
-export function clearApiKey(storage: Storage): void {
+export function clearApiKey(storage: PlaygroundStorage): void {
   try {
     storage.removeItem(PLAYGROUND_KEY_STORAGE_KEY);
   } catch {
@@ -185,7 +197,7 @@ function normalizeConversation(value: unknown): PlaygroundConversation | null {
 }
 
 /** Reads the pre-sidebar single-conversation payload so history is not lost. */
-function readLegacyWorkspace(storage: Storage): PlaygroundWorkspace | null {
+function readLegacyWorkspace(storage: PlaygroundStorage): PlaygroundWorkspace | null {
   let value: string | null;
   try {
     value = storage.getItem(PLAYGROUND_LEGACY_CONVERSATION_KEY);
@@ -215,7 +227,7 @@ function readLegacyWorkspace(storage: Storage): PlaygroundWorkspace | null {
   }
 }
 
-export function readWorkspace(storage: Storage): PlaygroundWorkspace | null {
+export function readWorkspace(storage: PlaygroundStorage): PlaygroundWorkspace | null {
   let value: string | null;
   try {
     value = storage.getItem(PLAYGROUND_WORKSPACE_KEY);
@@ -319,7 +331,7 @@ export function trimForStorage(workspace: PlaygroundWorkspace): PlaygroundWorksp
  * without persistence. Browsers disagree on the error they raise here, so the
  * shape of the failure is not inspected.
  */
-export function writeWorkspace(storage: Storage, workspace: PlaygroundWorkspace): WriteResult {
+export function writeWorkspace(storage: PlaygroundStorage, workspace: PlaygroundWorkspace): WriteResult {
   const write = (value: PlaygroundWorkspace): void => {
     const envelope: WorkspaceEnvelope = { version: WORKSPACE_VERSION, workspace: workspaceForStorage(value) };
     storage.setItem(PLAYGROUND_WORKSPACE_KEY, JSON.stringify(envelope));
@@ -344,7 +356,7 @@ export function writeWorkspace(storage: Storage, workspace: PlaygroundWorkspace)
   }
 }
 
-export function clearWorkspace(storage: Storage): void {
+export function clearWorkspace(storage: PlaygroundStorage): void {
   try {
     storage.removeItem(PLAYGROUND_WORKSPACE_KEY);
     storage.removeItem(PLAYGROUND_LEGACY_CONVERSATION_KEY);

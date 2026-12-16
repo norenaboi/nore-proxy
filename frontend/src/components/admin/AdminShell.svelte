@@ -15,12 +15,12 @@
   }: { activePath: string; title: string; eyebrow?: string; children: Snippet; actions?: Snippet } = $props();
 
   // Pages whose widest table needs more room than the default column.
-  const widePaths = ["/admin/logs", "/admin/errors", "/admin/endpoint-stats"];
+  const widePaths = ["/admin/logs", "/admin/errors", "/admin/endpoint-stats", "/admin/playground"];
 
   // Pages that own exactly the viewport and scroll one block inside themselves.
   // API key stats is absent because only its detail view does; that page opts in
   // through the `viewportFit` store instead.
-  const fitPaths = ["/admin/dashboard", "/admin/endpoint-stats", "/admin/model-stats"];
+  const fitPaths = ["/admin/dashboard", "/admin/endpoint-stats", "/admin/model-stats", "/admin/playground"];
 
   // Resources, then the reporting pages, then everything operational. The groups
   // are spaced apart in the sidebar rather than ruled off, so the two rules stay
@@ -31,6 +31,7 @@
       { href: "/admin/keys", icon: "fa-solid fa-key", label: "API Keys" },
       { href: "/admin/endpoints", icon: "fa-solid fa-hexagon-nodes", label: "Endpoints" },
       { href: "/admin/models", icon: "fa-solid fa-comment-nodes", label: "Models" },
+      { href: "/admin/playground", icon: "fa-solid fa-flask", label: "Playground" },
     ],
     [
       { href: "/admin/users", icon: "fa-solid fa-chart-column", label: "API Key Stats" },

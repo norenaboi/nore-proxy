@@ -49,6 +49,7 @@ const adminPaths = [
   "/admin/dashboard",
   "/admin/keys",
   "/admin/models",
+  "/admin/playground",
   "/admin/endpoints",
   "/admin/proxies",
   "/admin/settings",

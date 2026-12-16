@@ -137,7 +137,7 @@
   >
     {#if selectedModel}
       <img src={getProviderIcon(selectedModel.provider)} class="icon" alt="" loading="lazy" onerror={hideBrokenImage} />
-      <span class="trigger-id">{formatModelName(selectedModel.id)}</span>
+      <span class="trigger-id">{formatModelName(selectedModel.id)}{selectedModel.hidden ? " (hidden)" : ""}</span>
     {:else}
       <span class="trigger-id placeholder">{loading ? "Loading models…" : "Select a model"}</span>
     {/if}
@@ -196,7 +196,7 @@
               onclick={() => choose(model.id)}
             >
               <img src={getProviderIcon(model.provider)} class="icon" alt="" loading="lazy" onerror={hideBrokenImage} />
-              <span class="row-id">{formatModelName(model.id)}</span>
+              <span class="row-id">{formatModelName(model.id)}{model.hidden ? " (hidden)" : ""}</span>
               <span class="row-price">{formatPrice(model.pricing.input)} / {formatPrice(model.pricing.output)}</span>
             </button>
           {/each}

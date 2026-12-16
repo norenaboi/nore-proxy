@@ -1,3 +1,4 @@
+import { postPlayground, type PlaygroundAuth } from "./transport.js";
 /**
  * One-shot image generation against POST /v1/images. Unlike chat, the images
  * route never streams: the request returns a single finished OpenAI Images
@@ -64,7 +65,7 @@ export function buildImageRequest(
 }
 
 export async function generateImages(
-  apiKey: string,
+  apiKey: PlaygroundAuth,
   modelId: string,
   prompt: string,
   signal: AbortSignal,
@@ -75,17 +76,7 @@ export async function generateImages(
 ): Promise<StreamImage[]> {
   let response: Response;
   try {
-    response = await fetch("/v1/images", {
-      method: "POST",
-      credentials: "same-origin",
-      signal,
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(buildImageRequest(modelId, prompt, settings, format, references, countOverride)),
-    });
+    response = await postPlayground(apiKey, "images", buildImageRequest(modelId, prompt, settings, format, references, countOverride), signal, "application/json");
   } catch (error) {
     // An abort must stay an abort so the caller can tell it from a failure.
     if (signal.aborted) throw error;
@@ -146,7 +137,7 @@ export interface ImageBatchOptions {
  * status-based handling (401, 404) sees the same shape as a single request.
  */
 export async function generateImageBatch(
-  apiKey: string,
+  apiKey: PlaygroundAuth,
   modelId: string,
   prompt: string,
   signal: AbortSignal,

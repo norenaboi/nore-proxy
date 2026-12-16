@@ -24,7 +24,7 @@
 import express from "express";
 import axios from "axios";
 import { randomUUID } from "node:crypto";
-import { verifyApiKey } from "../middleware/auth.js";
+import { verifyApiKey, verifyPlaygroundSession } from "../middleware/auth.js";
 import apiKeyManager from "../services/apiKeyManager.js";
 import rateLimiter from "../middleware/rateLimiter.js";
 import keyStateManager from "../services/keyStateManager.js";
@@ -95,14 +95,14 @@ function prepareAttempt(baseRequest: DynamicRecord, endpoint: any, requestId: st
   return { adapter, data, headers, fullUrl, requestUrl, requestId };
 }
 
-router.post(["/v1/images", "/v1/images/generations"], verifyApiKey, async (req: any, res: any) => {
-  const apiKey = req.apiKey;
+const handleInference = (adminPlayground: boolean) => async (req: any, res: any) => {
+  const apiKey = adminPlayground ? null : req.apiKey;
   const baseRequest = clone(req.body) || {};
   const modelName = baseRequest.model;
   const prompt = typeof baseRequest.prompt === "string" ? baseRequest.prompt : "";
   const contextTokens = estimateTokensFromLength(prompt.length);
 
-  try { await apiKeyManager.checkForGeneration(apiKey, rateLimiter, contextTokens); }
+  try { if (!adminPlayground) await apiKeyManager.checkForGeneration(apiKey, rateLimiter, contextTokens); }
   catch (error: any) {
     applyRetryAfter(res, error);
     return res.status(error.statusCode || 500).json({ error: { message: error.message } });
@@ -135,6 +135,7 @@ router.post(["/v1/images", "/v1/images/generations"], verifyApiKey, async (req: 
     [],
     apiKey,
     {
+      ...(adminPlayground ? { source: "admin-playground" } : {}),
       client_ip: getClientIp(req),
       protocol: "openai-images",
       method: req.method,
@@ -176,13 +177,16 @@ router.post(["/v1/images", "/v1/images/generations"], verifyApiKey, async (req: 
       res.end();
     }
   }
-});
+};
+
+router.post(["/v1/images", "/v1/images/generations"], verifyApiKey, handleInference(false));
+router.post("/api/admin/playground/images", verifyPlaygroundSession, handleInference(true));
 
 async function makeImageRequest(
   requestId: string,
   baseRequest: DynamicRecord,
   modelName: string,
-  apiKey: string,
+  apiKey: string | null,
   contextTokens: number,
 ): Promise<any> {
   const result = await executeRouting(requestId, modelName, async (_state: any, endpoint: any) => {
