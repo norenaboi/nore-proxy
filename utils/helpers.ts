@@ -1,3 +1,4 @@
+import { REASONING_EFFORTS, type ReasoningEffort } from "../shared/contracts/reasoningEffort.js";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -62,6 +63,19 @@ export function getModelPricing(modelName: any) {
 export function maskKey(key: any) {
   if (!key || key.length <= 8) return key ? "****" : key;
   return key.substring(0, 5) + "..." + key.substring(key.length - 3);
+}
+
+export function resolveTextModel(modelName: string): { modelName: string; effort?: ReasoningEffort } {
+  if (typeof modelName === "string" && !Object.hasOwn(MODEL_REGISTRY, modelName)) {
+    const colon = modelName.lastIndexOf(":");
+    if (colon > 0) {
+      const base = modelName.slice(0, colon);
+      const suffix = modelName.slice(colon + 1);
+      const effort = REASONING_EFFORTS.find(level => level === suffix);
+      if (effort && Object.hasOwn(MODEL_REGISTRY, base)) return { modelName: base, effort };
+    }
+  }
+  return { modelName };
 }
 
 export function resolveModelName(modelName: any) {

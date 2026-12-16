@@ -169,6 +169,7 @@ curl "${deploymentUrl}/v1/chat/completions" \\
       </div>
       <p>The example below automatically uses this deployment's origin, <code>{deploymentUrl}</code>. Set your client API key, then choose an exact model ID from the <a href="/models">model catalog</a>. Your model must be enabled and available to the supplied key.</p>
 
+      <p>On either text route, append <code>:none</code>, <code>:minimal</code>, <code>:low</code>, <code>:medium</code>, <code>:high</code>, or <code>:xhigh</code> to a model ID (for example, <code>my-model:high</code>) to send a top-level <code>reasoning_effort</code> string. An exact catalog ID takes precedence. Otherwise, routing and usage use the base model, and the suffix overrides a supplied effort. Endpoint policy can still replace or remove the field; upstream support varies.</p>
       <div class="code-panel">
         <div class="code-header">
           <div><span class="terminal-dot"></span><span>cURL</span></div>

@@ -101,6 +101,14 @@ test("think tag extraction splits closed and in-progress reasoning", () => {
   assert.deepEqual(second, { reasoning: "b", content: "two" });
 });
 
+test("reasoning effort suffixes only the outgoing chat model", () => {
+  const settings = Object.freeze({ ...defaultSettings(), modelId: "catalog-id" });
+  for (const effort of ["none", "minimal", "low", "medium", "high", "xhigh"]) {
+    assert.equal(buildChatRequest([], settings, effort).model, `catalog-id:${effort}`);
+  }
+  assert.equal(buildChatRequest([], settings).model, "catalog-id");
+});
+
 test("request builder omits blank generation settings and keeps zero", () => {
   assert.equal(parseNumericSetting(""), undefined);
   assert.equal(parseNumericSetting("  "), undefined);

@@ -1,3 +1,4 @@
+import type { ReasoningEffort } from "../../../../shared/contracts/reasoningEffort.js";
 import type { ChatRequestBody, ChatRequestMessage, PlaygroundMessage, PlaygroundSettings } from "./types.js";
 
 /** Blank fields mean "let the model decide", so they must not reach the request. */
@@ -33,6 +34,7 @@ function isEmpty(content: ChatRequestMessage["content"]): boolean {
 export function buildChatRequest(
   messages: PlaygroundMessage[],
   settings: PlaygroundSettings,
+  effort?: ReasoningEffort,
 ): ChatRequestBody {
   // Reasoning and response images are display-only and are never sent upstream.
   // Filtering after the content is built also drops a turn whose only payload
@@ -45,7 +47,7 @@ export function buildChatRequest(
   if (systemPrompt.length > 0) history.unshift({ role: "system", content: systemPrompt });
 
   const body: ChatRequestBody = {
-    model: settings.modelId,
+    model: effort ? `${settings.modelId}:${effort}` : settings.modelId,
     messages: history,
     stream: settings.stream,
   };

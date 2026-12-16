@@ -25,6 +25,7 @@
     type ImageSettings,
     type ImageSlot,
   } from "$frontend/lib/playground/images";
+  import { REASONING_EFFORTS, type ReasoningEffort } from "../../../../shared/contracts/reasoningEffort.js";
   import { buildChatRequest } from "$frontend/lib/playground/request";
   import {
     clearApiKey,
@@ -142,6 +143,8 @@
   );
   const messages = $derived(active?.messages ?? []);
   const activeModelId = $derived(active?.modelId || workspace.settings.modelId);
+  let reasoningEffort = $state<ReasoningEffort | "">("");
+  const showReasoningEffort = $derived(admin && models.find((model) => model.id === activeModelId)?.modality === "text");
   const isEmbeddingModel = $derived(admin && models.find((model) => model.id === activeModelId)?.modality === "embedding");
   const imageFormat = $derived(models.find((model) => model.id === activeModelId)?.image_api_format);
   const isImageModel = $derived(
@@ -270,7 +273,7 @@
     const request = buildChatRequest(conversation.messages.slice(0, index), {
       ...workspace.settings,
       modelId: activeModelId,
-    });
+    }, showReasoningEffort && reasoningEffort || undefined);
 
     try {
       await streamChatCompletion(auth, request, controller.signal, {
@@ -854,6 +857,16 @@
         errorMessage={modelsError}
         onSelect={selectModel}
       />
+      {#if showReasoningEffort}
+        <label class="effort">Reasoning effort
+          <select bind:value={reasoningEffort}>
+            <option value="">Model default</option>
+            {#each REASONING_EFFORTS as effort}
+              <option value={effort}>{effort}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       <h1 class="chat-title">
         {isEmbeddingModel ? "Embeddings" : isImageModel ? "Image generation" : active ? conversationTitle(active) : "New chat"}
       </h1>
@@ -953,6 +966,8 @@
     min-width: 0;
   }
 
+  .effort { color: var(--muted); font-size: 12px; }
+  .effort select { padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
   .chat-title {
     flex: 1;
     min-width: 0;

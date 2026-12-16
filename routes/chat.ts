@@ -1,3 +1,4 @@
+import type { ReasoningEffort } from "../shared/contracts/reasoningEffort.js";
 import express, { type Request, type Response } from "express";
 import axios from "axios";
 import { randomUUID } from "node:crypto";
@@ -6,7 +7,7 @@ import { validateToolCatalog } from "../middleware/toolValidation.js";
 import apiKeyManager from "../services/apiKeyManager.js";
 import rateLimiter from "../middleware/rateLimiter.js";
 import { logRequestStart, logRequestEnd, logError, markFirstToken, normalizeBillingTokens } from "../utils/logging.js";
-import { MODEL_REGISTRY, getFullUrl, estimateTokens, estimateTokensFromLength, isClaudeModel, applyClaudePromptCaching, applyGenerationPolicy, applyBodyParamPolicy, getClientIp } from "../utils/helpers.js";
+import { MODEL_REGISTRY, resolveTextModel, getFullUrl, estimateTokens, estimateTokensFromLength, isClaudeModel, applyClaudePromptCaching, applyGenerationPolicy, applyBodyParamPolicy, getClientIp } from "../utils/helpers.js";
 import { createBoundedText, guardCarryBuffer, type BoundedText } from "../utils/streamLimits.js";
 import keyStateManager from "../services/keyStateManager.js";
 import { getAdapter, getExtraHeaders } from "../utils/adapters/index.js";
@@ -38,7 +39,7 @@ function sendStreamError(res: any, requestId: any, modelName: any, error: any, s
   res.end();
 }
 
-function prepareAttempt(baseRequest: any, endpoint: any, requestId: any, isStreaming: any) {
+function prepareAttempt(baseRequest: any, endpoint: any, requestId: any, isStreaming: any, effort?: ReasoningEffort) {
   const request = clone(baseRequest);
   let cacheDepth = -1;
   let cacheTtl: "1h" | undefined;
@@ -52,6 +53,8 @@ function prepareAttempt(baseRequest: any, endpoint: any, requestId: any, isStrea
   delete request.cache_depth;
   delete request.frequency_penalty;
   delete request.presence_penalty;
+  // Responses adapters would otherwise translate the superseded client value into reasoning.effort.
+  if (effort) delete request.reasoning_effort;
   request.model = endpoint.targetModel;
   if (endpoint.generationDefaults) applyGenerationPolicy(request, endpoint.generationDefaults);
   if (isClaudeModel(endpoint.actualModel) && cacheDepth !== -1) request.messages = applyClaudePromptCaching(request.messages || [], cacheDepth, cacheTtl);
@@ -59,6 +62,7 @@ function prepareAttempt(baseRequest: any, endpoint: any, requestId: any, isStrea
   const ctx = { requestId, isStreaming };
   const adapter = getAdapter(endpoint.apiFormat);
   const data = isStreaming ? adapter.transformStreamRequest(request, endpoint.actualModel, ctx) : adapter.transformRequest(request, endpoint.actualModel, ctx);
+  if (effort) data.reasoning_effort = effort;
   applyBodyParamPolicy(data, endpoint.bodyParams);
   const headers = {
     ...endpoint.customHeaders,
@@ -115,7 +119,8 @@ const handleInference = (adminPlayground: boolean) => async (req: any, res: any)
   }
 
   const requestId = randomUUID();
-  const modelName = baseRequest.model;
+  const { modelName, effort } = resolveTextModel(baseRequest.model);
+  baseRequest.model = modelName;
   const streaming = baseRequest.stream === true;
   const registered = MODEL_REGISTRY[modelName];
   if (!registered) return res.status(404).json({ error: { message: `Model '${modelName}' not found.`, code: "model_not_found" } });
@@ -146,8 +151,8 @@ const handleInference = (adminPlayground: boolean) => async (req: any, res: any)
     },
   );
   try {
-    if (streaming) await streamFromBackend(req, res, requestId, baseRequest, modelName, apiKey);
-    else res.json(await makeBackendRequest(requestId, baseRequest, modelName, apiKey));
+    if (streaming) await streamFromBackend(req, res, requestId, baseRequest, modelName, apiKey, effort);
+    else res.json(await makeBackendRequest(requestId, baseRequest, modelName, apiKey, effort));
   } catch (error: any) {
     const state = error.routingState || null;
     const c = error.attemptContext || {};
@@ -184,7 +189,7 @@ const handleInference = (adminPlayground: boolean) => async (req: any, res: any)
 router.post("/v1/chat/completions", verifyApiKey, validateToolCatalog("openai"), handleInference(false));
 router.post("/api/admin/playground/chat/completions", verifyPlaygroundSession, validateToolCatalog("openai"), handleInference(true));
 
-async function streamFromBackend(req: Request, res: Response, requestId: string, baseRequest: DynamicRecord, modelName: string, apiKey: string | null): Promise<any> {
+async function streamFromBackend(req: Request, res: Response, requestId: string, baseRequest: DynamicRecord, modelName: string, apiKey: string | null, effort?: ReasoningEffort): Promise<any> {
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
@@ -208,7 +213,7 @@ async function streamFromBackend(req: Request, res: Response, requestId: string,
       error.clientAbort = true;
       throw error;
     }
-    const prepared = prepareAttempt(baseRequest, endpoint, requestId, true);
+    const prepared = prepareAttempt(baseRequest, endpoint, requestId, true, effort);
     let response;
     const proxy = proxyAgentsFor(endpoint.proxyId);
     try {
@@ -331,9 +336,9 @@ async function logStreamSuccess(requestId: any, result: any, request: any, endpo
   );
 }
 
-async function makeBackendRequest(requestId: string, baseRequest: DynamicRecord, modelName: string, apiKey: string | null): Promise<any> {
+async function makeBackendRequest(requestId: string, baseRequest: DynamicRecord, modelName: string, apiKey: string | null, effort?: ReasoningEffort): Promise<any> {
   const result = await executeRouting(requestId, modelName, async (_state: any, endpoint: any) => {
-    const prepared = prepareAttempt(baseRequest, endpoint, requestId, false);
+    const prepared = prepareAttempt(baseRequest, endpoint, requestId, false, effort);
     const proxy = proxyAgentsFor(endpoint.proxyId);
     let response;
     try { response = await axios({ method: "post", url: prepared.requestUrl, headers: prepared.headers, data: prepared.data, timeout: UPSTREAM_TIMEOUT_MS, validateStatus: () => true, ...(proxy ? { httpAgent: proxy.httpAgent, httpsAgent: proxy.httpsAgent } : {}) }); }

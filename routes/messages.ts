@@ -1,3 +1,4 @@
+import type { ReasoningEffort } from "../shared/contracts/reasoningEffort.js";
 import express, { type Request, type Response } from "express";
 import axios from "axios";
 import { randomUUID } from "node:crypto";
@@ -16,6 +17,7 @@ import {
 } from "../utils/logging.js";
 import {
   MODEL_REGISTRY,
+  resolveTextModel,
   getEndpointForConcreteModel,
   getFullUrl,
   estimateTokens,
@@ -511,7 +513,8 @@ function forwardableAnthropicHeaders(
 router.post("/v1/messages", verifyApiKey, validateToolCatalog("anthropic"), async (req: any, res: any) => {
   const apiKey = req.apiKey;
   const anthropicReq = clone(req.body);
-  const modelName = anthropicReq.model;
+  const { modelName, effort } = resolveTextModel(anthropicReq.model);
+  anthropicReq.model = modelName;
   const isStreaming = anthropicReq.stream === true;
   const requestId = randomUUID();
 
@@ -587,10 +590,10 @@ router.post("/v1/messages", verifyApiKey, validateToolCatalog("anthropic"), asyn
 
   try {
     if (isStreaming) {
-      await streamMessages(req, res, requestId, anthropicReq, modelName, apiKey, openaiMessages);
+      await streamMessages(req, res, requestId, anthropicReq, modelName, apiKey, openaiMessages, effort);
     } else {
       const clientHeaders = forwardableAnthropicHeaders(req.headers);
-      const responseData = await makeMessagesRequest(requestId, anthropicReq, modelName, apiKey, openaiMessages, clientHeaders);
+      const responseData = await makeMessagesRequest(requestId, anthropicReq, modelName, apiKey, openaiMessages, effort, clientHeaders);
       res.json(responseData);
     }
   } catch (error: any) {
@@ -659,7 +662,7 @@ router.post("/v1/messages", verifyApiKey, validateToolCatalog("anthropic"), asyn
 
 // --- Non-streaming request ---
 
-async function makeMessagesRequest(requestId: string, anthropicReq: DynamicRecord, modelName: string, apiKey: string, openaiMessages: any[], clientHeaders: DynamicRecord = {}): Promise<any> {
+async function makeMessagesRequest(requestId: string, anthropicReq: DynamicRecord, modelName: string, apiKey: string, openaiMessages: any[], effort: ReasoningEffort | undefined, clientHeaders: DynamicRecord = {}): Promise<any> {
   return executeMessagesRouting(requestId, modelName, (state: any, endpointInfo: any) =>
     makeMessagesAttempt(
       requestId,
@@ -669,6 +672,7 @@ async function makeMessagesRequest(requestId: string, anthropicReq: DynamicRecor
       openaiMessages,
       endpointInfo,
       state,
+      effort,
       clientHeaders,
     ),
   );
@@ -682,6 +686,7 @@ async function makeMessagesAttempt(
   baseOpenaiMessages: any[],
   endpointOverride: any,
   routingState: any,
+  effort: ReasoningEffort | undefined,
   clientHeaders: DynamicRecord = {},
 ) {
   const anthropicReq = clone(baseAnthropicReq);
@@ -739,7 +744,6 @@ async function makeMessagesAttempt(
           stream: false,
         };
         delete data.stream;
-        applyBodyParamPolicy(data, endpointInfo.bodyParams);
 
         const extraHeaders = getExtraHeaders(apiFormat, {});
         headers = {
@@ -770,7 +774,6 @@ async function makeMessagesAttempt(
         });
 
         data = adapter.transformRequest(openaiReq, actualModel, {});
-        applyBodyParamPolicy(data, endpointInfo.bodyParams);
 
         const extraHeaders = getExtraHeaders(apiFormat, {});
         headers = {
@@ -781,6 +784,8 @@ async function makeMessagesAttempt(
         };
       }
 
+      if (effort) data.reasoning_effort = effort;
+      applyBodyParamPolicy(data, endpointInfo.bodyParams);
       requestUrl = applyQueryKeyAuth(fullUrl as string, apiFormat, backendToken);
 
       const proxy = proxyAgentsFor(endpointInfo.proxyId);
@@ -891,7 +896,7 @@ async function makeMessagesAttempt(
 
 // --- Streaming request ---
 
-async function streamMessages(req: Request, res: Response, requestId: string, anthropicReq: DynamicRecord, modelName: string, apiKey: string, openaiMessages: any[]): Promise<any> {
+async function streamMessages(req: Request, res: Response, requestId: string, anthropicReq: DynamicRecord, modelName: string, apiKey: string, openaiMessages: any[], effort?: ReasoningEffort): Promise<any> {
   const clientHeaders = forwardableAnthropicHeaders(req.headers);
   const abortController = new AbortController();
   let activeStream: StreamWithDestroy | null = null;
@@ -919,6 +924,7 @@ async function streamMessages(req: Request, res: Response, requestId: string, an
         openaiMessages,
         state,
         endpointInfo,
+        effort,
         clientHeaders,
         abortController,
         () => clientAborted,
@@ -943,6 +949,7 @@ async function streamMessagesAttempt(
   baseOpenaiMessages: any[],
   routingState: any,
   endpointOverride: any,
+  effort: ReasoningEffort | undefined,
   clientHeaders: DynamicRecord,
   abortController: AbortController,
   isClientAborted: () => boolean,
@@ -1007,7 +1014,6 @@ async function streamMessagesAttempt(
           model: actualModel,
           stream: true,
         };
-        applyBodyParamPolicy(data, endpointInfo.bodyParams);
 
         const extraHeaders = getExtraHeaders(apiFormat, {});
         headers = {
@@ -1038,7 +1044,6 @@ async function streamMessagesAttempt(
         });
 
         data = adapter.transformStreamRequest(openaiReq, actualModel, {});
-        applyBodyParamPolicy(data, endpointInfo.bodyParams);
 
         const extraHeaders = getExtraHeaders(apiFormat, {});
         headers = {
@@ -1049,6 +1054,8 @@ async function streamMessagesAttempt(
         };
       }
 
+      if (effort) data.reasoning_effort = effort;
+      applyBodyParamPolicy(data, endpointInfo.bodyParams);
       requestUrl = applyQueryKeyAuth(fullUrl as string, apiFormat, backendToken, "alt=sse&");
 
       const proxy = proxyAgentsFor(endpointInfo.proxyId);
